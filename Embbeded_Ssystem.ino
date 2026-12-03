@@ -19,7 +19,7 @@
 #define OLED_ADDR      0x3C
 
 // Sensor Input
-#define DHT_PIN        4     // Sensor DHT11 (Suhu & Kelembapan Udara)
+#define DHT_PIN        4     // Sensor DHT11 (Monitoring Suhu & Kelembapan Udara)
 #define DHTTYPE        DHT11
 #define TRIG_PIN       5     // Ultrasonik HC-SR04 (Trigger)
 #define ECHO_PIN       18    // Ultrasonik HC-SR04 (Echo)
@@ -76,20 +76,15 @@ enum MenuState {
   STATE_STANDBY,       // Layar utama monitoring
   STATE_MAIN_MENU,     // Daftar pilihan menu pengaturan
   STATE_SET_SOIL_MIN,  // Ubah batas minimal kelembapan tanah
-  STATE_SET_SOIL_MAX,  // Ubah batas maksimal kelembapan tanah
-  STATE_SET_HUM_MIN,   // Ubah batas minimal kelembapan udara
-  STATE_SET_HUM_MAX,   // Ubah batas maksimal kelembapan udara
-  STATE_SET_TEMP_MIN,  // Ubah batas minimal suhu udara
-  STATE_SET_TEMP_MAX   // Ubah batas maksimal suhu udara
+  STATE_SET_SOIL_MAX   // Ubah batas maksimal kelembapan tanah
 };
 
 MenuState currentState = STATE_STANDBY;
-int menuCursor = 0; // 0: Tanah, 1: Udara, 2: Suhu, 3: Kembali
+int menuCursor = 0; // 0: Lembap Tanah, 1: Kembali
 
-// Parameter Batas Min-Max (Disimpan Permanen di Memori NVS ESP32)
-int soilMin = 40, soilMax = 75;
-int humMin  = 60, humMax  = 80;
-int tempMin = 25, tempMax = 32;
+// Parameter Batas Min-Max Tanah (Disimpan Permanen di Memori NVS ESP32)
+int soilMin = 40;
+int soilMax = 75;
 
 // Data Pembacaan Sensor & Status Sistem
 float temp              = 0.0;
@@ -218,10 +213,6 @@ void muatMemoriPengaturan() {
   preferences.begin("smartwater", false);
   soilMin = preferences.getInt("soilMin", 40);
   soilMax = preferences.getInt("soilMax", 75);
-  humMin  = preferences.getInt("humMin", 60);
-  humMax  = preferences.getInt("humMax", 80);
-  tempMin = preferences.getInt("tempMin", 25);
-  tempMax = preferences.getInt("tempMax", 32);
 }
 
 // ============================================================================
@@ -365,19 +356,12 @@ void prosesAksiKlik() {
     case STATE_MAIN_MENU:
       if (menuCursor == 0) {
         currentState = STATE_SET_SOIL_MIN;
+        needMenuRedraw = true;
         Serial.printf("[MENU] Atur Lembap Tanah MIN (Saat ini: %d%%)\n", soilMin);
-      } else if (menuCursor == 1) {
-        currentState = STATE_SET_HUM_MIN;
-        Serial.printf("[MENU] Atur Lembap Udara MIN (Saat ini: %d%%)\n", humMin);
-      } else if (menuCursor == 2) {
-        currentState = STATE_SET_TEMP_MIN;
-        Serial.printf("[MENU] Atur Suhu Udara MIN (Saat ini: %dC)\n", tempMin);
       } else {
         kembaliKeStandby();
         Serial.println(F("[MENU] Kembali ke Layar Monitoring\n"));
-        return;
       }
-      needMenuRedraw = true;
       break;
 
     case STATE_SET_SOIL_MIN:
@@ -392,36 +376,6 @@ void prosesAksiKlik() {
       preferences.putInt("soilMax", soilMax);
       Serial.printf("[SIMPAN] Lembap Tanah: %d%% - %d%%\n\n", soilMin, soilMax);
       tampilNotifSimpan("LEMBAP TANAH", soilMin, soilMax, "%");
-      kembaliKeStandby();
-      break;
-
-    case STATE_SET_HUM_MIN:
-      if (humMax <= humMin) humMax = constrain(humMin + 5, 5, 100);
-      currentState = STATE_SET_HUM_MAX;
-      needMenuRedraw = true;
-      Serial.printf("[MENU] Lanjut Lembap Udara MAX (Saat ini: %d%%)\n", humMax);
-      break;
-
-    case STATE_SET_HUM_MAX:
-      preferences.putInt("humMin", humMin);
-      preferences.putInt("humMax", humMax);
-      Serial.printf("[SIMPAN] Lembap Udara: %d%% - %d%%\n\n", humMin, humMax);
-      tampilNotifSimpan("LEMBAP UDARA", humMin, humMax, "%");
-      kembaliKeStandby();
-      break;
-
-    case STATE_SET_TEMP_MIN:
-      if (tempMax <= tempMin) tempMax = constrain(tempMin + 2, 15, 50);
-      currentState = STATE_SET_TEMP_MAX;
-      needMenuRedraw = true;
-      Serial.printf("[MENU] Lanjut Suhu Udara MAX (Saat ini: %dC)\n", tempMax);
-      break;
-
-    case STATE_SET_TEMP_MAX:
-      preferences.putInt("tempMin", tempMin);
-      preferences.putInt("tempMax", tempMax);
-      Serial.printf("[SIMPAN] Suhu Udara: %dC - %dC\n\n", tempMin, tempMax);
-      tampilNotifSimpan("SUHU UDARA", tempMin, tempMax, "C");
       kembaliKeStandby();
       break;
   }
@@ -442,8 +396,8 @@ void bacaPutaranRotary() {
 
       switch (currentState) {
         case STATE_MAIN_MENU: {
-          menuCursor = (menuCursor + step + 4) % 4; // Siklus 0-3
-          const char* label[] = {"1. Lembap Tanah", "2. Lembap Udara", "3. Suhu Udara", "4. Kembali"};
+          menuCursor = (menuCursor + step + 2) % 2; // Siklus 0-1
+          const char* label[] = {"1. Lembap Tanah", "2. Kembali"};
           Serial.printf("[ROTARY] Kursor -> %s\n", label[menuCursor]);
           break;
         }
@@ -454,22 +408,6 @@ void bacaPutaranRotary() {
         case STATE_SET_SOIL_MAX:
           soilMax = constrain(soilMax + step, soilMin + 1, 100);
           Serial.printf("[ROTARY] Lembap Tanah MAX: %d%%\n", soilMax);
-          break;
-        case STATE_SET_HUM_MIN:
-          humMin = constrain(humMin + step, 0, 95);
-          Serial.printf("[ROTARY] Lembap Udara MIN: %d%%\n", humMin);
-          break;
-        case STATE_SET_HUM_MAX:
-          humMax = constrain(humMax + step, humMin + 1, 100);
-          Serial.printf("[ROTARY] Lembap Udara MAX: %d%%\n", humMax);
-          break;
-        case STATE_SET_TEMP_MIN:
-          tempMin = constrain(tempMin + step, 10, 48);
-          Serial.printf("[ROTARY] Suhu Udara MIN: %dC\n", tempMin);
-          break;
-        case STATE_SET_TEMP_MAX:
-          tempMax = constrain(tempMax + step, tempMin + 1, 50);
-          Serial.printf("[ROTARY] Suhu Udara MAX: %dC\n", tempMax);
           break;
         default:
           break;
@@ -553,14 +491,10 @@ void tampilLayarMenu() {
   switch (currentState) {
     case STATE_MAIN_MENU:
       gambarHeader("MENU PENGATURAN");
-      display.setCursor(2, 13);
+      display.setCursor(2, 18);
       display.printf("%sTanah (%d-%d%%)\n", (menuCursor == 0) ? "> " : "  ", soilMin, soilMax);
-      display.setCursor(2, 22);
-      display.printf("%sUdara (%d-%d%%)\n", (menuCursor == 1) ? "> " : "  ", humMin, humMax);
-      display.setCursor(2, 31);
-      display.printf("%sSuhu  (%d-%dC)\n",  (menuCursor == 2) ? "> " : "  ", tempMin, tempMax);
-      display.setCursor(2, 40);
-      display.printf("%sKembali\n",         (menuCursor == 3) ? "> " : "  ");
+      display.setCursor(2, 32);
+      display.printf("%sKembali\n",         (menuCursor == 1) ? "> " : "  ");
       display.drawLine(0, 50, 128, 50, SSD1306_WHITE);
       display.setCursor(2, 54);
       display.print("Putar:Pilih   Klik:OK");
@@ -569,21 +503,11 @@ void tampilLayarMenu() {
     case STATE_SET_SOIL_MIN:
       gambarLayarInput("LEMBAP TANAH", "Batas Minimal:", soilMin, "%", "Klik: Lanjut ke Max");
       break;
+
     case STATE_SET_SOIL_MAX:
       gambarLayarInput("LEMBAP TANAH", "Batas Maksimal:", soilMax, "%", "Klik: Simpan Data");
       break;
-    case STATE_SET_HUM_MIN:
-      gambarLayarInput("LEMBAP UDARA", "Batas Minimal:", humMin, "%", "Klik: Lanjut ke Max");
-      break;
-    case STATE_SET_HUM_MAX:
-      gambarLayarInput("LEMBAP UDARA", "Batas Maksimal:", humMax, "%", "Klik: Simpan Data");
-      break;
-    case STATE_SET_TEMP_MIN:
-      gambarLayarInput("SUHU UDARA", "Batas Minimal:", tempMin, "C", "Klik: Lanjut ke Max");
-      break;
-    case STATE_SET_TEMP_MAX:
-      gambarLayarInput("SUHU UDARA", "Batas Maksimal:", tempMax, "C", "Klik: Simpan Data");
-      break;
+
     default:
       break;
   }
@@ -631,8 +555,6 @@ void cetakHeaderSerial() {
   Serial.printf("[RELAY]     Mode Aktif             : MODE %d\n", MODE_RELAY);
   Serial.printf("[KALIBRASI] ADC Kering: %d | ADC Basah: %d\n", ADC_KERING, ADC_BASAH);
   Serial.printf("[MEMORI]    Lembap Tanah           : %d%% - %d%%\n", soilMin, soilMax);
-  Serial.printf("[MEMORI]    Lembap Udara           : %d%% - %d%%\n", humMin, humMax);
-  Serial.printf("[MEMORI]    Suhu Udara             : %dC - %dC\n", tempMin, tempMax);
   Serial.println(F("--------------------------------------------------"));
 }
 
